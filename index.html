@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Absensi Santri – Scan Barcode</title>
+  <style>
+    body{font-family:sans-serif;padding:20px;background:#f4f4f4}
+    .card{max-width:600px;margin:auto;background:#fff;padding:20px;border-radius:8px;box-shadow:0 2px 8px rgba(0,0,0,0.1)}
+    #video{width:100%;height:auto;border-radius:8px;object-fit:cover}
+    #fotoSantri{max-width:120px;border-radius:8px;margin-top:10px}
+    .info{margin-top:12px}
+    .log{margin-top:12px;padding:8px;background:#eef;border:1px solid #ccd;white-space:pre-wrap;font-size:14px}
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h2>Absensi Santri – Scan Barcode</h2>
+    <video id="video" autoplay playsinline muted></video>
+    <div class="log" id="log">Log: …</div>
+    <div class="info" id="infoDisplay" style="display:none;">
+      <img id="fotoSantri" src="" alt="Foto Santri" />
+      <div><strong>ID:</strong> <span id="infoId"></span></div>
+      <div><strong>Nama:</strong> <span id="infoNama"></span></div>
+      <div><strong>Sholat:</strong> <span id="infoSholat"></span></div>
+      <div><strong>Jam Absensi:</strong> <span id="infoJam"></span></div>
+    </div>
+  </div>
+
+  <script>
+    const API_URL = 'https://script.google.com/macros/s/AKfycbxdpL61JE2SJa2HkLzgwv30kAJdpJ_x2pNQ5OcGzSNrub4I3hB9BS1vr2dJdn00V0KW/exec';
+
+    const video = document.getElementById('video');
+    const logEl = document.getElementById('log');
+    const infoDisplay = document.getElementById('infoDisplay');
+    const infoId = document.getElementById('infoId');
+    const infoNama = document.getElementById('infoNama');
+    const infoSholat = document.getElementById('infoSholat');
+    const infoJam = document.getElementById('infoJam');
+    const fotoSantri = document.getElementById('fotoSantri');
+
+    let stream = null;
+    let detector = null;
+    let scanInterval = null;
+
+    function log(msg){
+      const t = new Date().toLocaleTimeString();
+      logEl.textContent = `[${t}] ${msg}\\n` + logEl.textContent;
+    }
+
+    async function startCamera(){
+      try{
+        stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}});
+        video.srcObject = stream;
+        await video.play();
+        setupDetector();
+        log('Kamera aktif');
+      }catch(err){
+        log('Gagal akses kamera: ' + err.message);
+      }
+    }
+
+    function stopCamera(){
+      if(stream){
+        stream.getTracks().forEach(t => t.stop());
+        stream = null;
+      }
+      if(scanInterval) clearInterval(scanInterval);
+    }
+
+    async function setupDetector(){
+      if('BarcodeDetector' in window){
+        try{
+          detector = new BarcodeDetector({formats:['qr_code','code_128','ean_13']});
+        }catch(e){
+          detector = null;
+        }
+      }
+      if(!detector){
+        log('Browser tidak mendukung BarcodeDetector, gunakan input manual.');
+        return;
+      }
+      scanInterval = setInterval(async ()=>{
+        try{
+          const detections = await detector.detect(video);
+          if(detections && detections.length){
+            const raw = detections[0].rawValue;
+            onDetected(raw);
+          }
+        }catch(e){
+          // ignore
+        }
+      }, 500);
+    }
+
+    function onDetected(rawValue){
+      log('Barcode: ' + rawValue);
+      stopCamera();
+      sendAttendance(rawValue);
+    }
+
+    async function sendAttendance(santriId){
+      const payload = { santriId };
+      try{
+        const resp = await fetch(API_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        const j = await resp.json();
+        if(j.status === 'ok'){
+          log('Absensi dicatat (row ' + j.row + ')');
+          // tampilkan data
+          infoDisplay.style.display = 'block';
+          infoId.textContent = j.data.id;
+          infoNama.textContent = j.data.nama;
+          infoSholat.textContent = j.data.sholat;
+          infoJam.textContent = j.data.jamAbsensi;
+          fotoSantri.src = j.data.fotoURL;
+        } else {
+          log('Error dari server: ' + j.message);
+        }
+      }catch(err){
+        log('Gagal kirim: ' + err.message);
+      }
+    }
+
+    // mulai kamera otomatis
+    startCamera();
+  </script>
+</body>
+</html>
